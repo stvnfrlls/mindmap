@@ -5611,6 +5611,49 @@
       return position;
     }
 
+    function erdSegmentsConflict(a, b, c, d) {
+      const cross = (p, q, r) =>
+        (q[0] - p[0]) * (r[1] - p[1]) -
+        (q[1] - p[1]) * (r[0] - p[0]);
+
+      const abC = cross(a, b, c);
+      const abD = cross(a, b, d);
+      const cdA = cross(c, d, a);
+      const cdB = cross(c, d, b);
+
+      const epsilon = 0.01;
+
+      const opposite = (x, y) =>
+        (x > epsilon && y < -epsilon) ||
+        (x < -epsilon && y > epsilon);
+
+      if (
+        opposite(abC, abD) &&
+        opposite(cdA, cdB)
+      ) return true;
+
+      if (
+        Math.abs(abC) < epsilon &&
+        Math.abs(abD) < epsilon &&
+        Math.abs(cdA) < epsilon &&
+        Math.abs(cdB) < epsilon
+      ) {
+        const overlap = axis =>
+          Math.min(
+            Math.max(a[axis], b[axis]),
+            Math.max(c[axis], d[axis])
+          ) -
+          Math.max(
+            Math.min(a[axis], b[axis]),
+            Math.min(c[axis], d[axis])
+          );
+
+        return overlap(0) > 6 || overlap(1) > 6;
+      }
+
+      return false;
+    }
+
     function erdConnectionGeometry() {
       const elements = new Map(Array.from($('nodes').children, el => [el.dataset.node, el]));
       const cards = new Map(board.nodes.map(node => {
@@ -5621,6 +5664,51 @@
         return [node.id, { x: node.x, y: node.y, right: node.x + w, bottom: node.y + h, label: node.label, fields }];
       }));
       const bounds = [...cards.values()], pairs = new Map(), ports = new Map(), labels = [];
+
+      const sectionFrames = [];
+      const sectionByTable = new Map();
+      const previousSegments = [];
+
+      const sectionPositions = new Map(
+        [...cards].map(([id, card]) => [
+          id,
+          { x: card.x, y: card.y }
+        ])
+      );
+
+      const sectionSizes = new Map(
+        [...cards].map(([id, card]) => [
+          id,
+          {
+            w: card.right - card.x,
+            h: card.bottom - card.y
+          }
+        ])
+      );
+
+      for (const section of board.erdSections || []) {
+        const rect = erdSectionRect(
+          section.tableIds,
+          sectionPositions,
+          sectionSizes
+        );
+
+        if (!rect) continue;
+
+        const frame = {
+          id: section.id,
+          x: rect.x,
+          y: rect.y,
+          right: rect.x + rect.w,
+          bottom: rect.y + rect.h
+        };
+
+        sectionFrames.push(frame);
+
+        for (const id of section.tableIds) {
+          sectionByTable.set(id, frame);
+        }
+      }
       const intersects = (a, b) => a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y;
       const routes = new Map();
       function port(card, field, peerY) {
@@ -5653,11 +5741,26 @@
           const right = from.x + from.right <= to.x + to.right, side = right ? 1 : -1;
           const candidates = [];
 
-          function add(s1, s2, middle, curve = null) {
+          const sourceSection = sectionByTable.get(edge.from);
+          const targetSection = sectionByTable.get(edge.to);
+
+          const ownSection =
+            sourceSection && sourceSection === targetSection
+              ? sourceSection
+              : null;
+
+          const unrelatedSections = sectionFrames.filter(
+            frame =>
+              frame !== sourceSection &&
+              frame !== targetSection
+          );
+
+          function add(s1, s2, middle, curve = null, direct = false) {
             const x1 = s1 === 1 ? from.right : from.x, x2 = s2 === 1 ? to.right : to.x;
             const points = [[x1, y1], ...middle, [x2, y2]].filter(([x, y], i, all) =>
               !i || x !== all[i - 1][0] || y !== all[i - 1][1]);
             let score = curve ? 0 : points.length * 8 + 30;
+            let clear = true;
             for (let i = 1; i < points.length; i++) {
               const [ax, ay] = points[i - 1], [bx, by] = points[i];
               const segment = { x: Math.min(ax, bx) - 2, right: Math.max(ax, bx) + 2,
@@ -5667,18 +5770,79 @@
                 if ((i === 1 && card === from) || (i === points.length - 1 && card === to)) continue;
                 if (intersects(segment, card)) {
                   score += 1000000;
+                  clear = false;
                   break;
                 }
               }
             }
-            candidates.push({ points, score, x1, x2, y1, y2, s1, s2, curve });
+            if (sectionFrames.length) {
+              const hitSections = new Set();
+              const hitHeadings = new Set();
+
+              let conflicts = 0;
+              let leavesOwnSection = false;
+
+              for (let i = 1; i < points.length; i++) {
+                const a = points[i - 1];
+                const b = points[i];
+
+                const segment = {
+                  x: Math.min(a[0], b[0]) - 2,
+                  right: Math.max(a[0], b[0]) + 2,
+                  y: Math.min(a[1], b[1]) - 2,
+                  bottom: Math.max(a[1], b[1]) + 2
+                };
+
+                for (const frame of unrelatedSections) {
+                  if (intersects(segment, frame)) {
+                    hitSections.add(frame.id);
+                  }
+                }
+
+                for (const frame of sectionFrames) {
+                  if (intersects(segment, {
+                    x: frame.x, right: frame.right,
+                    y: frame.y, bottom: frame.y + 54
+                  })) hitHeadings.add(frame.id);
+                }
+
+                if (
+                  ownSection && (
+                    segment.x < ownSection.x ||
+                    segment.right > ownSection.right ||
+                    segment.y < ownSection.y ||
+                    segment.bottom > ownSection.bottom
+                  )
+                ) {
+                  leavesOwnSection = true;
+                }
+
+                if (
+                  score < 1000000 &&
+                  previousSegments.some(
+                    ([c, d]) => erdSegmentsConflict(a, b, c, d)
+                  )
+                ) {
+                  conflicts++;
+                }
+              }
+
+              score += hitSections.size * 40000;
+              score += Math.min(conflicts, 12) * 180;
+              score += hitHeadings.size * 100000;
+              score += leavesOwnSection ? 12000 : 0;
+              clear = clear && !hitSections.size &&
+                !hitHeadings.size && !leavesOwnSection;
+            }
+
+            candidates.push({ points, score, x1, x2, y1, y2, s1, s2, curve, direct: direct && clear });
           }
 
           const facingFrom = right ? from.right : from.x, facingTo = right ? to.x : to.right;
           const gap = (facingTo - facingFrom) * side;
           if (!self && gap >= 2 * ERD_MARKER_LENGTH + 2) {
             const curve = erdFacingCurve(facingFrom, y1, facingTo, y2, spread);
-            add(side, -side, curve.points, curve.drawPath);
+            add(side, -side, curve.points, curve.drawPath, true);
           }
           for (const s of [1, -1]) {
             const x = s === 1 ? Math.max(from.right, to.right) + 42 + lane : Math.min(from.x, to.x) - 42 - lane;
@@ -5723,42 +5887,196 @@
               }
             }
           }
-          const ends = erdEnds(edge), caption = erdCardinalityCaption(edge, ends);
-          const description = edge.label?.trim().replace(/\s+/g, ' ') || '';
-          const shortLabel = description.length > 27 ? description.slice(0, 26) + '…' : description;
-          const width = Math.ceil(Math.max(mindTextWidth(caption, '600 11px Segoe UI'),
-            shortLabel ? mindTextWidth(shortLabel, '10px Segoe UI') : 0)) + 16;
-          const height = shortLabel ? 36 : 24;
-          let placement;
-          candidates.sort((a, b) => a.score - b.score);
-          for (const route of candidates) {
-            if (placement && route.score > placement.score) break;
-            const { drawPath, samples } = route.curve ? { drawPath: route.curve, samples: route.points } :
-              roundedERDPath(route.points, bounds, intersects);
-            const track = erdLabelTrack(samples, width);
-            for (const position of [.5, .36, .64, .22, .78, .08, .92, 0, 1]) {
-              const [mx, my] = erdLabelPoint(track, position);
-              const rect = { x: mx - width / 2, right: mx + width / 2, y: my - height / 2, bottom: my + height / 2 };
-              const overlapsTable = bounds.some(card => intersects(rect, card));
-              const overlapsLabel = labels.some(label => intersects(rect, label));
-              const score = route.score + overlapsTable * 10000 + (overlapsLabel ? 1000 : 0) +
-                Math.abs(position - .5) * 20;
-              if (!placement || score < placement.score) placement = { route, drawPath, track, position, score };
+          if (sectionFrames.length && !self) {
+            const clearance = 36 + Math.min(lane, 72);
+
+            if (gap >= 2 * ERD_MARKER_LENGTH + 6) {
+              const middleX = (facingFrom + facingTo) / 2;
+
+              add(
+                side,
+                -side,
+                [[middleX, y1], [middleX, y2]], null, true
+              );
+            }
+
+            for (const s1 of [-1, 1]) {
+              for (const s2 of [-1, 1]) {
+                const x1 = s1 === 1 ? from.right : from.x;
+                const x2 = s2 === 1 ? to.right : to.x;
+
+                const a = x1 + s1 * (
+                  ERD_MARKER_LENGTH + clearance
+                );
+
+                const b = x2 + s2 * (
+                  ERD_MARKER_LENGTH + clearance
+                );
+
+                const left = Math.min(x1, x2, a, b);
+                const right = Math.max(x1, x2, a, b);
+
+                const top = Math.min(y1, y2);
+                const bottom = Math.max(y1, y2);
+
+                const nearby = [
+                  ...bounds,
+                  ...unrelatedSections
+                ].filter(rect =>
+                  rect.right >= left &&
+                  rect.x <= right &&
+                  rect.bottom >= top &&
+                  rect.y <= bottom
+                );
+
+                const upperLane = Math.min(
+                  from.y,
+                  to.y,
+                  ...nearby.map(rect => rect.y)
+                ) - clearance;
+
+                const lowerLane = Math.max(
+                  from.bottom,
+                  to.bottom,
+                  ...nearby.map(rect => rect.bottom)
+                ) + clearance;
+
+                for (const y of [upperLane, lowerLane]) {
+                  add(
+                    s1,
+                    s2,
+                    [
+                      [a, y1],
+                      [a, y],
+                      [b, y],
+                      [b, y2]
+                    ]
+                  );
+                }
+              }
             }
           }
-          const { route, drawPath, track } = placement;
+
+          const ends = erdEnds(edge);
+          const fullCaption = erdCardinalityCaption(edge, ends);
+          const description = edge.label?.trim().replace(/\s+/g, ' ') || '';
+          const fullDescription = description.length > 27
+            ? description.slice(0, 26) + '.'
+            : description;
+
+          const compactMarkers = {
+            one: '1', optionalOne: '0..1',
+            many: 'N', optionalMany: '0..N',
+            arrow: '>', reverseArrow: '<',
+            circle: 'o', diamond: '<>', none: '-'
+          };
+
+          const compactCaption =
+            fullCaption.match(/\(([^()]+)\)$/)?.[1] ||
+            ends.map(end => compactMarkers[end] || '?').join(':');
+
+          // Choose the connector independently of the label.
+          const directRoutes = candidates.filter(r => r.direct);
+          const route = (directRoutes.length ? directRoutes : candidates)
+            .sort((a, b) => a.score - b.score)[0];
+
+          const { drawPath, samples } = route.curve
+            ? { drawPath: route.curve, samples: route.points }
+            : roundedERDPath(route.points, bounds, intersects);
+
+          const variants = [
+            { caption: fullCaption, shortLabel: fullDescription, compact: false },
+            { caption: compactCaption, shortLabel: '', compact: true }
+          ];
+
+          const markerBounds = [
+            { x: Math.min(route.x1, route.x1 + route.s1 * ERD_MARKER_LENGTH),
+              right: Math.max(route.x1, route.x1 + route.s1 * ERD_MARKER_LENGTH),
+              y: y1 - 9, bottom: y1 + 9 },
+            { x: Math.min(route.x2, route.x2 + route.s2 * ERD_MARKER_LENGTH),
+              right: Math.max(route.x2, route.x2 + route.s2 * ERD_MARKER_LENGTH),
+              y: y2 - 9, bottom: y2 + 9 }
+          ];
+
+          let placement;
+          const positions = isERDLabelPosition(edge.labelPosition)
+            ? [edge.labelPosition]
+            : [.5, .36, .64, .22, .78, .08, .92, 0, 1];
+
+          for (const variant of variants) {
+            const width = Math.ceil(Math.max(
+              mindTextWidth(variant.caption, '600 11px Segoe UI'),
+              variant.shortLabel ? mindTextWidth(variant.shortLabel, '10px Segoe UI') : 0
+            )) + (variant.compact ? 12 : 16);
+
+            const height = variant.shortLabel ? 36 : 24;
+            const track = erdLabelTrack(samples, width);
+            const offsets = variant.compact ? [0, -22, 22] : [0];
+
+            for (const position of positions) {
+              const [mx, anchorY] = erdLabelPoint(track, position);
+
+              for (const labelOffsetY of offsets) {
+                const my = anchorY + labelOffsetY;
+                const rect = {
+                  x: mx - width / 2, right: mx + width / 2,
+                  y: my - height / 2, bottom: my + height / 2
+                };
+
+                const score =
+                  (bounds.some(card => intersects(rect, card)) ? 10000 : 0) +
+                  (markerBounds.some(mark => intersects(rect, mark)) ? 7000 : 0) +
+                  (labels.some(label => intersects(rect, label)) ? 1000 : 0) +
+                  (unrelatedSections.some(frame => intersects(rect, frame)) ? 3000 : 0) +
+                  (sectionFrames.some(frame => intersects(rect, {
+                    x: frame.x, right: frame.right,
+                    y: frame.y, bottom: frame.y + 54
+                  })) ? 10000 : 0) +
+                  (ownSection && (
+                    rect.x < ownSection.x || rect.right > ownSection.right ||
+                    rect.y < ownSection.y || rect.bottom > ownSection.bottom
+                  ) ? 4000 : 0) +
+                  (variant.compact ? 100 : 0) +
+                  Math.abs(labelOffsetY) * 2 +
+                  Math.abs(position - .5) * 20;
+
+                if (!placement || score < placement.score) {
+                  placement = {
+                    ...variant, track, position, mx, my,
+                    width, height, rect, labelOffsetY, score
+                  };
+                }
+              }
+            }
+          }
+
+          const { track, position, mx, my, width, height, rect,
+            caption, shortLabel, labelOffsetY } = placement;
           const path = drawPath(route.x1, route.x2);
           const startInset = erdEndpointStemInset(ends[0]), endInset = erdEndpointStemInset(ends[1]);
-          // Keep the full route for selection while each inset marker draws its own tip or prongs.
           const paintPath = startInset || endInset
             ? drawPath(route.x1 + startInset * route.s1, route.x2 + endInset * route.s2) : path;
-          const position = isERDLabelPosition(edge.labelPosition) ? edge.labelPosition : placement.position;
-          const [mx, my] = erdLabelPoint(track, position);
-          const rect = { x: mx - width / 2, right: mx + width / 2, y: my - height / 2, bottom: my + height / 2 };
           labels.push(rect);
-          const details = `${from.label}.${fromField.name} → ${to.label}.${toField.name}\n${caption}${edge.composite ? ' · Composite foreign key' : ''}${description ? '\n' + description : ''}`;
+
+          if (sectionFrames.length) {
+            for (let i = 1; i < route.points.length; i++) {
+              previousSegments.push([
+                route.points[i - 1],
+                route.points[i]
+              ]);
+            }
+
+            // Limit crossing checks to keep canvas interactions responsive.
+            if (previousSegments.length > 256) {
+              previousSegments.splice(
+                0,
+                previousSegments.length - 256
+              );
+            }
+          }
+          const details = `${from.label}.${fromField.name} → ${to.label}.${toField.name}\n${fullCaption}${edge.composite ? ' · Composite foreign key' : ''}${description ? '\n' + description : ''}`;
           routes.set(edge.id, { ...route, path, paintPath, track, position, mx, my, width, height, caption, shortLabel,
-            ends, details, rect });
+            ends, details, rect, labelOffsetY });
         });
       }
       return edge => routes.get(edge.id);
@@ -5922,11 +6240,13 @@
       if (!session.moved && Math.hypot(event.clientX - session.clientX, event.clientY - session.clientY) < 4) return;
       session.moved = true;
       const { geometry } = session, pointer = toWorld(event.clientX, event.clientY);
-      session.position = nearestERDLabelPosition(geometry.track, pointer.x + session.dx, pointer.y + session.dy, session.position);
+      const labelOffsetY = geometry.labelOffsetY || 0;
+      session.position = nearestERDLabelPosition(geometry.track, pointer.x + session.dx,
+        pointer.y + session.dy - labelOffsetY, session.position);
       const [x, y] = erdLabelPoint(geometry.track, session.position);
       const wire = [...$('wires').children].find(el => el.dataset.edge === session.edge.id);
       wire?.classList.add('dragging');
-      wire?.querySelector('[data-erd-label]')?.setAttribute('transform', `translate(${x - geometry.mx},${y - geometry.my})`);
+      wire?.querySelector('[data-erd-label]')?.setAttribute('transform', `translate(${x - geometry.mx},${y + labelOffsetY - geometry.my})`);
       canvas.classList.add('dragging-erd-label');
     }, true);
 
@@ -7699,8 +8019,19 @@
       $('mode-name').textContent = 'Flowchart'; $('add-button').innerHTML = ico('plus') + 'Add shape'; $('add-button').onclick = diagramPalette; $('empty-add').onclick = diagramPalette;
       $('board-subtitle').textContent = itemCount(board.elements.length, 'object') + ' · ' + itemCount((board.elementLinks || []).length, 'connector');
     }
+    const ERD_SECTION_GRID_SIZE = 24;
+
     function renderDiagramGrid() {
       const page = $('page-frame'); page.style.backgroundImage = 'none'; page.style.backgroundSize = '';
+
+      if (board.mode === 'erd' && !board.page?.width) {
+        const step = ERD_SECTION_GRID_SIZE * board.view.z;
+
+        canvas.style.backgroundSize = `${step}px ${step}px`;
+        canvas.style.backgroundPosition = `${board.view.x - step / 2}px ${board.view.y - step / 2}px`;
+
+        return;
+      }
       if (!board.diagram) { canvas.style.backgroundSize = ''; canvas.style.backgroundPosition = ''; return }
       if (board.page?.width) { page.style.backgroundImage = board.diagram.grid ? 'radial-gradient(#6d829455 1px,transparent 1px)' : 'none'; page.style.backgroundSize = board.diagram.gridSize + 'px ' + board.diagram.gridSize + 'px' }
       else { canvas.style.backgroundImage = board.diagram.grid ? 'radial-gradient(#6d829455 1px,transparent 1px)' : 'none'; canvas.style.backgroundSize = (board.diagram.gridSize * board.view.z) + 'px ' + (board.diagram.gridSize * board.view.z) + 'px'; canvas.style.backgroundPosition = board.view.x + 'px ' + board.view.y + 'px' }
@@ -8596,6 +8927,115 @@
           : 'Sections';
     }
 
+    function relationshipAwareERDOrder(items, edges, cols) {
+      const nodes = new Map(items.map(n => [n.id, n]));
+
+      const neighbors = new Map(
+        items.map(n => [n.id, new Map()])
+      );
+
+      const parents = new Map(
+        items.map(n => [n.id, new Set()])
+      );
+
+      const children = new Map(
+        items.map(n => [n.id, new Set()])
+      );
+
+      const one = marker =>
+        ['one', 'optionalOne'].includes(marker);
+
+      const many = marker =>
+        ['many', 'optionalMany'].includes(marker);
+
+      for (const edge of edges) {
+        const { from, to } = edge;
+
+        if (
+          from === to ||
+          !nodes.has(from) ||
+          !nodes.has(to)
+        ) continue;
+
+        for (const [a, b] of [[from, to], [to, from]]) {
+          const links = neighbors.get(a);
+
+          links.set(
+            b,
+            (links.get(b) || 0) + 1
+          );
+        }
+
+        const [a, b] = erdEnds(edge);
+
+        const parent =
+          one(a) && many(b) ? from :
+          one(b) && many(a) ? to :
+          null;
+
+        if (parent !== null) {
+          const child = parent === from ? to : from;
+
+          parents.get(child).add(parent);
+          children.get(parent).add(child);
+        }
+      }
+
+      const pending = new Set(nodes.keys());
+      const placed = new Map();
+      const ordered = [];
+
+      while (pending.size) {
+        const slot = ordered.length;
+
+        const x = slot % cols;
+        const y = Math.floor(slot / cols);
+
+        const ready = [...pending].some(
+          id => parents.get(id).size === 0
+        );
+
+        let best = null;
+        let bestScore = -Infinity;
+
+        for (const id of pending) {
+          if (ready && parents.get(id).size) continue;
+
+          let score =
+            neighbors.get(id).size * 2 -
+            parents.get(id).size * 20;
+
+          for (const [peer, weight] of neighbors.get(id)) {
+            const p = placed.get(peer);
+
+            if (p === undefined) continue;
+
+            const distance =
+              Math.abs(x - p % cols) +
+              Math.abs(y - Math.floor(p / cols));
+
+            score +=
+              100 + weight * 60 / Math.max(1, distance);
+          }
+
+          if (score > bestScore) {
+            best = id;
+            bestScore = score;
+          }
+        }
+
+        pending.delete(best);
+        placed.set(best, slot);
+        ordered.push(nodes.get(best));
+
+        for (const child of children.get(best)) {
+          parents.get(child).delete(best);
+        }
+      }
+
+      return ordered;
+    }
+
     function planERDSection(
       section,
       groups,
@@ -8619,16 +9059,25 @@
         Math.ceil(Math.sqrt(items.length))
       );
 
-      const cellW = Math.max(
-        ...items.map(n => sizes.get(n.id).w)
-      ) + 64;
+      const ordered = relationshipAwareERDOrder(
+        items,
+        board.edges,
+        cols
+      );
+
+      const grid = ERD_SECTION_GRID_SIZE;
+      const routingGap = grid * 4;
+
+      const cellW = Math.ceil(
+        Math.max(...items.map(n => sizes.get(n.id).w)) / grid
+      ) * grid + routingGap;
 
       const offsets = new Map();
 
       let y = 64;
 
       for (let i = 0; i < items.length; i += cols) {
-        const row = items.slice(i, i + cols);
+        const row = ordered.slice(i, i + cols);
 
         row.forEach((n, j) => {
           offsets.set(n.id, {
@@ -8637,9 +9086,9 @@
           });
         });
 
-        y += Math.max(
-          ...row.map(n => sizes.get(n.id).h)
-        ) + 64;
+        y += Math.ceil(
+          Math.max(...row.map(n => sizes.get(n.id).h)) / grid
+        ) * grid + routingGap;
       }
 
       const shape = erdSectionRect(
@@ -9099,8 +9548,18 @@
 
         const members = new Set(s.tableIds);
 
+        const frame = erdSectionRect(
+          s.tableIds,
+          erdSectionPositions(),
+          erdSectionMetrics()
+        );
+
+        if (!frame) return;
+
         erdSectionDrag = {
           board,
+          frameX: frame.x,
+          frameY: frame.y,
           pointerId: e.pointerId,
           x: e.clientX,
           y: e.clientY,
@@ -9170,15 +9629,37 @@
 
       if (!d.saved) return;
 
-      dx = Math.max(
-        ...d.members.map(m => -100000 - m.x),
-        Math.min(...d.members.map(m => 100000 - m.x), dx)
-      );
+      const snapAxis = (origin, delta, axis) => {
+        const size = ERD_SECTION_GRID_SIZE;
 
-      dy = Math.max(
-        ...d.members.map(m => -100000 - m.y),
-        Math.min(...d.members.map(m => 100000 - m.y), dy)
-      );
+        const min = Math.max(
+          ...d.members.map(m => -100000 - m[axis])
+        );
+
+        const max = Math.min(
+          ...d.members.map(m => 100000 - m[axis])
+        );
+
+        const firstCell = Math.ceil((origin + min) / size);
+        const lastCell = Math.floor((origin + max) / size);
+
+        if (firstCell > lastCell) {
+          return Math.max(min, Math.min(max, delta));
+        }
+
+        const cell = Math.max(
+          firstCell,
+          Math.min(
+            lastCell,
+            Math.round((origin + delta) / size)
+          )
+        );
+
+        return cell * size - origin;
+      };
+
+      dx = snapAxis(d.frameX, dx, 'x');
+      dy = snapAxis(d.frameY, dy, 'y');
 
       for (const m of d.members) {
         m.n.x = m.x + dx;
