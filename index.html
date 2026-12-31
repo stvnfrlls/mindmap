@@ -5213,7 +5213,7 @@
       ];
       map.edges = [['root', 'a'], ['root', 'b'], ['root', 'c'], ['root', 'd'], ['c', 'e'], ['c', 'f']].map(([from, to]) => ({ id: uid(), from, to, label: '' })); const users = { id: uid(), x: 90, y: 100, label: 'users', fields: [field('id', 'BIGINT UNSIGNED', true), field('name', 'VARCHAR(100)'), field('email', 'VARCHAR(255)'), field('created_at', 'TIMESTAMP', false, true)] }, projects = { id: uid(), x: 470, y: 65, label: 'projects', fields: [field('id', 'BIGINT UNSIGNED', true), field('user_id'), field('title', 'VARCHAR(255)'), field('status', 'VARCHAR(30)'), field('created_at', 'TIMESTAMP', false, true)] }, tasks = { id: uid(), x: 850, y: 105, label: 'tasks', fields: [field('id', 'BIGINT UNSIGNED', true), field('project_id'), field('title', 'VARCHAR(255)'), field('completed', 'BOOLEAN'), field('due_at', 'DATETIME', false, true)] }, notes = { id: uid(), x: 470, y: 410, label: 'notes', fields: [field('id', 'BIGINT UNSIGNED', true), field('project_id'), field('body', 'TEXT')] }; const erd = { id: uid(), name: 'Sample database', mode: 'erd', nodes: [users, projects, tasks, notes], edges: [{ id: uid(), from: users.id, to: projects.id, fromField: users.fields[0].id, toField: projects.fields[1].id, cardinality: '1:N', label: '' }, { id: uid(), from: projects.id, to: tasks.id, fromField: projects.fields[0].id, toField: tasks.fields[1].id, cardinality: '1:N', label: '' }, { id: uid(), from: projects.id, to: notes.id, fromField: projects.fields[0].id, toField: notes.fields[1].id, cardinality: '1:N', label: '' }], view: { x: 0, y: 0, z: 1 }, updated: Date.now() }; return { version: 1, active: map.id, boards: [map, erd] } }
     let workspace, storageAvailable = true; try { const saved = localStorage.getItem(KEY); workspace = saved ? validateWorkspace(JSON.parse(saved)) : sampleWorkspace() } catch (e) { workspace = sampleWorkspace(); storageAvailable = false } let board = workspace.boards.find(b => b.id === workspace.active) || workspace.boards[0], selected = null, tool = 'select', linkSource = null, space = false, history = [], future = [], drag = null, toastTimer, saveTimer; const canvas = $('canvas'), world = $('world');
-    function validateWorkspace(w) { if (!w || w.version !== 1 || !Array.isArray(w.boards) || !w.boards.length || w.boards.length > 200) throw Error('Invalid workspace. Please choose a Forma JSON backup.'); const ids = new Set; for (const b of w.boards) { if (!b || typeof b.id !== 'string' || ids.has(b.id) || typeof b.name !== 'string' || !['mind', 'erd', 'design'].includes(b.mode) || !Array.isArray(b.nodes) || !Array.isArray(b.edges) || b.nodes.length > 3000 || b.edges.length > 10000) throw Error('Invalid board data.'); ids.add(b.id); b.name = b.name.slice(0, 150); const ni = new Set, fi = new Map; for (const n of b.nodes) { if (!n || typeof n.id !== 'string' || ni.has(n.id) || typeof n.label !== 'string' || !Number.isFinite(n.x) || !Number.isFinite(n.y) || Math.abs(n.x) > (b.mode === 'mind' ? 10000000 : 100000) || Math.abs(n.y) > (b.mode === 'mind' ? 10000000 : 100000)) throw Error('Invalid node data.'); ni.add(n.id); n.label = n.label.slice(0, 500); n.note = String(n.note || '').slice(0, NOTE_LIMIT); if (b.mode === 'mind') validateIdeaRichText(n); n.color = /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : colors[0]; n.root = !!n.root; if (b.mode === 'erd') { if (!Array.isArray(n.fields) || n.fields.length > 500) throw Error('Invalid table columns.'); const fs = new Set; for (const f of n.fields) { if (!f || typeof f.id !== 'string' || fs.has(f.id) || typeof f.name !== 'string' || typeof f.type !== 'string') throw Error('Invalid column data.'); fs.add(f.id); f.name = f.name.slice(0, 150); f.type = f.type.slice(0, 500); f.pk = !!f.pk; f.nullable = !!f.nullable } fi.set(n.id, fs) } } const ei = new Set; for (const e of b.edges) { if (!e || typeof e.id !== 'string' || ei.has(e.id) || !ni.has(e.from) || !ni.has(e.to)) throw Error('Invalid relationship data.'); ei.add(e.id); e.label = String(e.label || '').slice(0, 150); e.lineStyle = connectionLineStyle(e); if (b.mode === 'erd') { if (!fi.get(e.from).has(e.fromField) || !fi.get(e.to).has(e.toField)) throw Error('A relationship references a missing column.'); e.cardinality = erdCardinality(e.cardinality); if (!isERDLabelPosition(e.labelPosition)) delete e.labelPosition; if (!Object.hasOwn(ERD_ENDPOINTS, e.fromMarker)) delete e.fromMarker; if (!Object.hasOwn(ERD_ENDPOINTS, e.toMarker)) delete e.toMarker } } b.view = b.view && Number.isFinite(b.view.x) && Number.isFinite(b.view.y) && Number.isFinite(b.view.z) ? { x: b.view.x, y: b.view.y, z: Math.max(.15, Math.min(2, b.view.z)) } : { x: 0, y: 0, z: 1 }; b.updated = Number.isFinite(b.updated) ? b.updated : Date.now(); normalizeCanvasBoard(b) } w.active = ids.has(w.active) ? w.active : w.boards[0].id; return w }
+    function validateWorkspace(w) { if (!w || w.version !== 1 || !Array.isArray(w.boards) || !w.boards.length || w.boards.length > 200) throw Error('Invalid workspace. Please choose a Forma JSON backup.'); const ids = new Set; for (const b of w.boards) { if (!b || typeof b.id !== 'string' || ids.has(b.id) || typeof b.name !== 'string' || !['mind', 'erd', 'design'].includes(b.mode) || !Array.isArray(b.nodes) || !Array.isArray(b.edges) || b.nodes.length > 3000 || b.edges.length > 10000) throw Error('Invalid board data.'); ids.add(b.id); b.name = b.name.slice(0, 150); const ni = new Set, fi = new Map; for (const n of b.nodes) { if (!n || typeof n.id !== 'string' || ni.has(n.id) || typeof n.label !== 'string' || !Number.isFinite(n.x) || !Number.isFinite(n.y) || Math.abs(n.x) > (b.mode === 'mind' ? 10000000 : 100000) || Math.abs(n.y) > (b.mode === 'mind' ? 10000000 : 100000)) throw Error('Invalid node data.'); ni.add(n.id); n.label = n.label.slice(0, 500); n.note = String(n.note || '').slice(0, NOTE_LIMIT); if (b.mode === 'mind') validateIdeaRichText(n); n.color = /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : colors[0]; n.root = !!n.root; if (b.mode === 'erd') { if (!Array.isArray(n.fields) || n.fields.length > 500) throw Error('Invalid table columns.'); const fs = new Set; for (const f of n.fields) { if (!f || typeof f.id !== 'string' || fs.has(f.id) || typeof f.name !== 'string' || typeof f.type !== 'string') throw Error('Invalid column data.'); fs.add(f.id); f.name = f.name.slice(0, 150); f.type = f.type.slice(0, 500); f.pk = !!f.pk; f.nullable = !!f.nullable } fi.set(n.id, fs) } } const ei = new Set; for (const e of b.edges) { if (!e || typeof e.id !== 'string' || ei.has(e.id) || !ni.has(e.from) || !ni.has(e.to)) throw Error('Invalid relationship data.'); ei.add(e.id); e.label = String(e.label || '').slice(0, 150); e.lineStyle = connectionLineStyle(e); if (b.mode === 'erd') { if (!fi.get(e.from).has(e.fromField) || !fi.get(e.to).has(e.toField)) throw Error('A relationship references a missing column.'); e.cardinality = erdCardinality(e.cardinality); if (!isERDLabelPosition(e.labelPosition)) delete e.labelPosition; if (!Object.hasOwn(ERD_ENDPOINTS, e.fromMarker)) delete e.fromMarker; if (!Object.hasOwn(ERD_ENDPOINTS, e.toMarker)) delete e.toMarker } } b.view = b.view && Number.isFinite(b.view.x) && Number.isFinite(b.view.y) && Number.isFinite(b.view.z) ? { x: b.view.x, y: b.view.y, z: Math.max(.15, Math.min(2, b.view.z)) } : { x: 0, y: 0, z: 1 }; b.updated = Number.isFinite(b.updated) ? b.updated : Date.now(); normalizeCanvasBoard(b); normalizeERDSections(b) } w.active = ids.has(w.active) ? w.active : w.boards[0].id; return w }
     function toast(s) { $('toast').textContent = s; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3600) }
     function updateSaveStatus(saved) {
       const status = $('save-status');
@@ -8299,6 +8299,1468 @@
     }
     $('documentation-button').onclick = () => documentationDialog();
     $('modal').addEventListener('close', () => $('modal').classList.remove('docs-dialog'));
+
+
+
+    // FORMA ERD TABLE SECTIONS
+
+    function normalizeERDSections(b) {
+      if (b.mode !== 'erd') return;
+
+      const valid = new Set(b.nodes.map(n => n.id));
+      const claimed = new Set();
+      const ids = new Set();
+
+      b.erdSections = (
+        Array.isArray(b.erdSections) ? b.erdSections : []
+      ).slice(0, 3000).flatMap(s => {
+        if (
+          !s ||
+          typeof s.id !== 'string' ||
+          !s.id ||
+          ids.has(s.id) ||
+          typeof s.name !== 'string' ||
+          !Array.isArray(s.tableIds)
+        ) return [];
+
+        const tableIds = s.tableIds.filter(id => {
+          if (!valid.has(id) || claimed.has(id)) return false;
+          claimed.add(id);
+          return true;
+        });
+
+        if (!tableIds.length) return [];
+
+        ids.add(s.id);
+
+        return [{
+          id: s.id,
+          name: s.name.trim().slice(0, 100) || 'Section',
+          tableIds
+        }];
+      });
+    }
+
+    const erdSectionStyle = document.createElement('style');
+
+    erdSectionStyle.textContent = `
+      #erd-section-layer {
+        position: absolute;
+        left: 0;
+        top: 0;
+        z-index: 1;
+        pointer-events: none;
+      }
+
+      .erd-section-frame {
+        position: absolute;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: rgba(40,118,92,.065);
+      }
+
+      [data-theme=dark] .erd-section-frame {
+        background: rgba(126,164,184,.09);
+        border-color: #526575;
+      }
+
+      .erd-section-heading {
+        height: 44px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--line);
+        border-radius: 11px 11px 0 0;
+        background: var(--surface);
+        pointer-events: auto;
+        cursor: grab;
+        user-select: none;
+        touch-action: none;
+      }
+
+      .erd-section-heading strong {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .erd-section-heading small {
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .erd-section-heading button {
+        padding: 4px 8px;
+        flex: none;
+        font-size: 11px;
+      }
+
+      #nodes .table-node.erd-multiple {
+        outline: 2px solid #398b69;
+        outline-offset: 4px;
+      }
+
+      .erd-section-list {
+        display: grid;
+        gap: 8px;
+        max-height: 45vh;
+        overflow: auto;
+        margin: 12px 0;
+      }
+
+      .erd-section-entry {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .erd-section-entry strong {
+        flex: 1;
+        min-width: 140px;
+        overflow-wrap: anywhere;
+      }
+
+      .erd-section-entry button {
+        font-size: 12px;
+        padding: 6px 9px;
+      }
+
+      .erd-section-option {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 8px;
+        border-bottom: 1px solid var(--line);
+        overflow-wrap: anywhere;
+        cursor: pointer;
+      }
+
+      .erd-section-option input {
+        flex: none;
+        margin-top: 3px;
+      }
+
+      .erd-section-option small {
+        display: block;
+        color: var(--muted);
+      }
+    `;
+
+    document.head.appendChild(erdSectionStyle);
+
+    const erdSectionLayer = document.createElement('div');
+    erdSectionLayer.id = 'erd-section-layer';
+    world.insertBefore(erdSectionLayer, $('wires'));
+
+    const erdSectionButton = document.createElement('button');
+
+    erdSectionButton.id = 'erd-sections-button';
+    erdSectionButton.textContent = 'Sections';
+    erdSectionButton.title = 'Group and arrange database tables';
+    erdSectionButton.hidden = true;
+
+    $('board-actions').insertBefore(
+      erdSectionButton,
+      $('add-button')
+    );
+
+    let erdSectionSelection = new Set();
+    let erdSelectionBoard = null;
+    let erdSectionDrag = null;
+
+    const erdSections = () =>
+      board.mode === 'erd' ? (board.erdSections || []) : [];
+
+    function erdSectionMetrics() {
+      const elements = new Map(
+        [...$('nodes').children].map(el => [el.dataset.node, el])
+      );
+
+      return new Map(
+        board.nodes.map(n => [
+          n.id,
+          nodeSize(n, elements.get(n.id) || null)
+        ])
+      );
+    }
+
+    function erdSectionPositions() {
+      return new Map(
+        board.nodes.map(n => [n.id, { x: n.x, y: n.y }])
+      );
+    }
+
+    function erdSectionRect(ids, positions, sizes) {
+      let x = Infinity;
+      let y = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+
+      for (const id of ids) {
+        const p = positions.get(id);
+        const s = sizes.get(id);
+
+        if (!p || !s) continue;
+
+        x = Math.min(x, p.x);
+        y = Math.min(y, p.y);
+        right = Math.max(right, p.x + s.w);
+        bottom = Math.max(bottom, p.y + s.h);
+      }
+
+      if (!Number.isFinite(x)) return null;
+
+      return {
+        x: x - 26,
+        y: y - 64,
+        w: Math.max(344, right - x + 52),
+        h: bottom - y + 90
+      };
+    }
+
+    function renderERDSections() {
+      erdSectionButton.hidden = board.mode !== 'erd';
+
+      if (board.mode !== 'erd' || !erdSections().length) {
+        erdSectionLayer.innerHTML = '';
+        return;
+      }
+
+      const positions = erdSectionPositions();
+      const sizes = erdSectionMetrics();
+
+      erdSectionLayer.innerHTML = erdSections().map(s => {
+        const r = erdSectionRect(s.tableIds, positions, sizes);
+
+        if (!r) return '';
+
+        return `
+          <div class="erd-section-frame"
+            style="left:${r.x}px;top:${r.y}px;
+              width:${r.w}px;height:${r.h}px">
+            <div class="erd-section-heading"
+              data-erd-section-drag="${esc(s.id)}">
+              <span class="erd-section-grip" title="Drag section" aria-hidden="true">${ico('menu')}</span><strong data-erd-section-title="${esc(s.id)}" role="button" tabindex="0" aria-label="Rename section: ${esc(s.name)}" title="Double-click to rename">
+                ${esc(s.name)}
+              </strong>
+              <small>${s.tableIds.length} tables</small>
+              <button type="button"
+                data-erd-section-edit="${esc(s.id)}">
+                Manage
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function syncERDSectionSelection() {
+      if (board !== erdSelectionBoard) {
+        erdSectionSelection.clear();
+        erdSelectionBoard = board;
+      }
+
+      if (board.mode !== 'erd' || selected?.type !== 'node') {
+        erdSectionSelection.clear();
+      } else if (!erdSectionSelection.has(selected.id)) {
+        erdSectionSelection = new Set([selected.id]);
+      }
+
+      const valid = new Set(board.nodes.map(n => n.id));
+
+      erdSectionSelection = new Set(
+        [...erdSectionSelection].filter(id => valid.has(id))
+      );
+    }
+
+    function renderERDSectionSelection() {
+      syncERDSectionSelection();
+
+      $('nodes').querySelectorAll('.table-node').forEach(el => {
+        el.classList.toggle(
+          'erd-multiple',
+          erdSectionSelection.size > 1 &&
+          erdSectionSelection.has(el.dataset.node)
+        );
+      });
+
+      erdSectionButton.textContent =
+        erdSectionSelection.size > 1
+          ? `Sections (${erdSectionSelection.size})`
+          : 'Sections';
+    }
+
+    function planERDSection(
+      section,
+      groups,
+      positions,
+      sizes,
+      anchor
+    ) {
+      const items = section.tableIds
+        .map(id => board.nodes.find(n => n.id === id))
+        .filter(Boolean)
+        .sort((a, b) => a.label.localeCompare(
+          b.label,
+          undefined,
+          { numeric: true, sensitivity: 'base' }
+        ));
+
+      if (!items.length) return false;
+
+      const cols = Math.min(
+        6,
+        Math.ceil(Math.sqrt(items.length))
+      );
+
+      const cellW = Math.max(
+        ...items.map(n => sizes.get(n.id).w)
+      ) + 64;
+
+      const offsets = new Map();
+
+      let y = 64;
+
+      for (let i = 0; i < items.length; i += cols) {
+        const row = items.slice(i, i + cols);
+
+        row.forEach((n, j) => {
+          offsets.set(n.id, {
+            x: 26 + j * cellW,
+            y
+          });
+        });
+
+        y += Math.max(
+          ...row.map(n => sizes.get(n.id).h)
+        ) + 64;
+      }
+
+      const shape = erdSectionRect(
+        section.tableIds,
+        offsets,
+        sizes
+      );
+
+      if (!shape || shape.w > 200000 || shape.h > 200000) {
+        return false;
+      }
+
+      const grouped = new Set(
+        groups.flatMap(s => s.tableIds)
+      );
+
+      const obstacles = [];
+
+      for (const s of groups) {
+        if (s.id === section.id) continue;
+
+        const r = erdSectionRect(
+          s.tableIds,
+          positions,
+          sizes
+        );
+
+        if (r) obstacles.push(r);
+      }
+
+      for (const n of board.nodes) {
+        if (grouped.has(n.id)) continue;
+
+        const p = positions.get(n.id);
+        const s = sizes.get(n.id);
+
+        obstacles.push({ ...p, ...s });
+      }
+
+      const start = anchor || erdSectionRect(
+        section.tableIds,
+        positions,
+        sizes
+      );
+
+      const origin = {
+        x: Math.max(-100000, Math.min(100000 - shape.w, start.x)),
+        y: Math.max(-100000, Math.min(100000 - shape.h, start.y))
+      };
+
+      const collides = (p, r) =>
+        p.x < r.x + r.w + 64 &&
+        p.x + shape.w + 64 > r.x &&
+        p.y < r.y + r.h + 64 &&
+        p.y + shape.h + 64 > r.y;
+
+      function seek(axis) {
+        const p = { ...origin };
+        const size = axis === 'x' ? 'w' : 'h';
+
+        for (let i = 0; i <= obstacles.length; i++) {
+          if (p[axis] + shape[size] > 100000) {
+            return null;
+          }
+
+          const hits = obstacles.filter(r => collides(p, r));
+
+          if (!hits.length) return p;
+
+          p[axis] = Math.max(
+            ...hits.map(r => r[axis] + r[size] + 64)
+          );
+        }
+
+        return null;
+      }
+
+      const candidates = [seek('x'), seek('y')]
+        .filter(Boolean)
+        .sort((a, b) =>
+          Math.hypot(a.x-origin.x, a.y-origin.y) -
+          Math.hypot(b.x-origin.x, b.y-origin.y)
+        );
+
+      if (!candidates.length) return false;
+
+      const p = candidates[0];
+
+      for (const [id, offset] of offsets) {
+        positions.set(id, {
+          x: p.x + offset.x,
+          y: p.y + offset.y
+        });
+      }
+
+      return true;
+    }
+
+    function commitERDSections(groups, positions, message) {
+      checkpoint();
+
+      board.erdSections = groups;
+
+      for (const n of board.nodes) {
+        const p = positions.get(n.id);
+
+        if (p) {
+          n.x = p.x;
+          n.y = p.y;
+        }
+      }
+
+      select(null, null);
+      render();
+      changed();
+
+      if ($('modal').open) closeModal();
+
+      toast(message);
+    }
+
+    function showERDSectionDialog(title, content) {
+      if ($('modal').open) {
+        $('modal-title').textContent = title;
+        $('modal-body').innerHTML = content;
+        iconify($('modal'));
+      } else {
+        openModal(title, content);
+      }
+    }
+
+    function manageERDSections() {
+      syncERDSectionSelection();
+
+      showERDSectionDialog('Table sections', `
+        <p>
+          Shift-click tables to select several,
+          or choose tables when creating a section.
+          Drag a section heading to move its tables together.
+        </p>
+
+        <div class="dialog-actions">
+          <button class="primary" id="erd-section-create">
+            Create section
+            ${erdSectionSelection.size
+              ? '(' + erdSectionSelection.size + ' selected)'
+              : ''}
+          </button>
+        </div>
+
+        <div class="erd-section-list">
+          ${erdSections().map(s => `
+            <div class="erd-section-entry">
+              <strong>
+                ${esc(s.name)}
+                <small class="muted">
+                  (${s.tableIds.length})
+                </small>
+              </strong>
+
+              <button data-erd-edit="${esc(s.id)}">
+                Manage
+              </button>
+
+              <button data-erd-arrange="${esc(s.id)}">
+                Arrange
+              </button>
+
+              <button data-erd-ungroup="${esc(s.id)}">
+                Ungroup
+              </button>
+            </div>
+          `).join('') || '<p class="muted">No sections yet.</p>'}
+        </div>
+
+        <div class="dialog-actions">
+          <button id="erd-section-close">Close</button>
+        </div>
+      `);
+
+      $('erd-section-create').onclick = () => editERDSection();
+
+      $('erd-section-create').disabled = !board.nodes.length;
+
+      $('erd-section-close').onclick = closeModal;
+
+      $('modal-body').querySelectorAll('[data-erd-edit]')
+        .forEach(b => {
+          b.onclick = () => editERDSection(b.dataset.erdEdit);
+        });
+
+      $('modal-body').querySelectorAll('[data-erd-arrange]')
+        .forEach(b => {
+          b.onclick = () => arrangeERDSections(b.dataset.erdArrange);
+        });
+
+      $('modal-body').querySelectorAll('[data-erd-ungroup]')
+        .forEach(b => {
+          b.onclick = () => {
+            const id = b.dataset.erdUngroup;
+
+            commitERDSections(
+              erdSections().filter(s => s.id !== id),
+              erdSectionPositions(),
+              'Section removed. Tables kept.'
+            );
+          };
+        });
+    }
+
+    function editERDSection(id = null) {
+      const existing = erdSections().find(s => s.id === id);
+
+      const checked = new Set(
+        existing?.tableIds || erdSectionSelection
+      );
+
+      const owner = new Map(
+        erdSections().flatMap(s =>
+          s.tableIds.map(t => [t, s])
+        )
+      );
+
+      const tables = [...board.nodes].sort(
+        (a, b) => a.label.localeCompare(b.label)
+      );
+
+      showERDSectionDialog(
+        existing ? 'Manage section' : 'Create section',
+        `
+          <div class="form-group">
+            <label for="erd-section-name">Section name</label>
+            <input
+              id="erd-section-name"
+              maxlength="100"
+              value="${esc(existing?.name || '')}"
+              placeholder="Example: User management">
+          </div>
+
+          <div class="form-group">
+            <label for="erd-section-search">Find tables</label>
+            <input
+              id="erd-section-search"
+              placeholder="Search by table name">
+          </div>
+
+          <p class="muted">
+            Checked tables belong to this section.
+            Selecting a table from another section moves it here.
+            Unchecked tables remain on the board.
+          </p>
+
+          <div class="erd-section-list" id="erd-section-choices">
+            ${tables.map(n => `
+              <label class="erd-section-option"
+                data-erd-table-name="${esc(n.label.toLowerCase())}">
+
+                <input type="checkbox"
+                  value="${esc(n.id)}"
+                  ${checked.has(n.id) ? 'checked' : ''}>
+
+                <span>
+                  ${esc(n.label)}
+                  ${owner.has(n.id) && owner.get(n.id).id !== id
+                    ? '<small>' + esc(owner.get(n.id).name) + '</small>'
+                    : ''}
+                </span>
+              </label>
+            `).join('')}
+          </div>
+
+          <div class="dialog-actions">
+            <button id="erd-section-back">Back</button>
+            <button class="primary" id="erd-section-save">
+              Save section
+            </button>
+          </div>
+        `
+      );
+
+      $('erd-section-search').oninput = () => {
+        const q = $('erd-section-search').value.trim().toLowerCase();
+
+        $('erd-section-choices').querySelectorAll('label')
+          .forEach(el => {
+            el.hidden = !el.dataset.erdTableName.includes(q);
+          });
+      };
+
+      $('erd-section-back').onclick = manageERDSections;
+
+      $('erd-section-save').onclick = () => {
+        const name = $('erd-section-name').value.trim();
+
+        const tableIds = [
+          ...$('erd-section-choices').querySelectorAll('input:checked')
+        ].map(el => el.value);
+
+        if (!name || !tableIds.length) {
+          toast('Enter a section name and select at least one table.');
+          return;
+        }
+
+        const assigned = new Set(tableIds);
+
+        const section = {
+          id: existing?.id || uid(),
+          name,
+          tableIds
+        };
+
+        const groups = erdSections()
+          .filter(s => s.id !== section.id)
+          .map(s => ({
+            ...s,
+            tableIds: s.tableIds.filter(t => !assigned.has(t))
+          }))
+          .filter(s => s.tableIds.length);
+
+        groups.push(section);
+
+        const positions = erdSectionPositions();
+        const sizes = erdSectionMetrics();
+
+        const membershipChanged =
+          !existing ||
+          existing.tableIds.length !== tableIds.length ||
+          existing.tableIds.some(t => !assigned.has(t));
+
+        const anchor = existing
+          ? erdSectionRect(existing.tableIds, positions, sizes)
+          : null;
+
+        if (
+          membershipChanged &&
+          !planERDSection(section, groups, positions, sizes, anchor)
+        ) {
+          toast('Not enough canvas space to arrange this section.');
+          return;
+        }
+
+        commitERDSections(
+          groups,
+          positions,
+          'Section saved' + (membershipChanged ? ' and arranged.' : '.')
+        );
+      };
+    }
+
+    function arrangeERDSections(id = null) {
+      const groups = erdSections();
+      const positions = erdSectionPositions();
+      const sizes = erdSectionMetrics();
+
+      const targets = id
+        ? groups.filter(s => s.id === id)
+        : groups;
+
+      if (!targets.length) return;
+
+      for (const section of targets) {
+        if (!planERDSection(section, groups, positions, sizes)) {
+          toast('Not enough canvas space to arrange sections.');
+          return;
+        }
+      }
+
+      commitERDSections(groups, positions, 'Sections arranged.');
+    }
+
+    erdSectionButton.onclick = manageERDSections;
+
+    erdSectionLayer.addEventListener('click', e => {
+      const button = e.target.closest('[data-erd-section-edit]');
+
+      if (button) editERDSection(button.dataset.erdSectionEdit);
+    });
+
+    const sectionBaseRenderNodes = renderNodes;
+    const sectionBaseRenderWires = renderWires;
+    const sectionBaseSelect = select;
+    const sectionBaseInspector = renderInspector;
+    const sectionBaseDelete = deleteSelected;
+    const sectionBaseSVG = canvasElementsSVG;
+
+    renderNodes = function () {
+      if (board.mode === 'erd') normalizeERDSections(board);
+
+      sectionBaseRenderNodes();
+
+      renderERDSectionSelection();
+      renderERDSections();
+    };
+
+    renderWires = function () {
+      sectionBaseRenderWires();
+      renderERDSections();
+    };
+
+    select = function (type, id) {
+      erdSelectionBoard = board;
+
+      erdSectionSelection = new Set(
+        board.mode === 'erd' && type === 'node' && id
+          ? [id]
+          : []
+      );
+
+      sectionBaseSelect(type, id);
+    };
+
+    renderInspector = function () {
+      syncERDSectionSelection();
+
+      if (board.mode === 'erd' && erdSectionSelection.size > 1) {
+        $('inspector').classList.add('hidden');
+        return;
+      }
+
+      sectionBaseInspector();
+    };
+
+    deleteSelected = function () {
+      if (board.mode === 'erd' && erdSectionSelection.size > 1) {
+        toast('Select a single table to delete it, or use Sections.');
+        return;
+      }
+
+      sectionBaseDelete();
+    };
+
+    $('delete-tool').onclick = () => deleteSelected();
+
+    canvas.addEventListener('pointerdown', e => {
+      if (
+        board.mode !== 'erd' ||
+        e.button !== 0 ||
+        space ||
+        tool !== 'select'
+      ) return;
+
+      const heading = e.target.closest('[data-erd-section-drag]');
+
+      if (heading && e.target.closest('[data-erd-section-title], [data-erd-section-name-input]')) { e.stopImmediatePropagation(); return; } if (heading && !e.target.closest('button')) {
+        const s = erdSections().find(
+          s => s.id === heading.dataset.erdSectionDrag
+        );
+
+        if (!s) return;
+
+        e.preventDefault();
+        e.stopImmediatePropagation();
+
+        canvas.focus({ preventScroll: true });
+
+        select(null, null);
+
+        const members = new Set(s.tableIds);
+
+        erdSectionDrag = {
+          board,
+          pointerId: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          saved: false,
+          members: board.nodes
+            .filter(n => members.has(n.id))
+            .map(n => ({ n, x: n.x, y: n.y }))
+        };
+
+        canvas.setPointerCapture(e.pointerId);
+
+        return;
+      }
+
+      const el = e.target.closest('.table-node[data-node]');
+
+      if (!e.shiftKey || !el) return;
+
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      canvas.focus({ preventScroll: true });
+
+      syncERDSectionSelection();
+
+      const ids = new Set(erdSectionSelection);
+      const id = el.dataset.node;
+
+      ids.has(id) ? ids.delete(id) : ids.add(id);
+
+      erdSelectionBoard = board;
+      erdSectionSelection = ids;
+
+      const last = [...ids].at(-1);
+
+      sectionBaseSelect(
+        last ? 'node' : null,
+        last || null
+      );
+    }, true);
+
+    canvas.addEventListener('dblclick', e => {
+      if (e.target.closest('[data-erd-section-drag]')) { const name = e.target.closest('[data-erd-section-title]'); if (name) beginERDInlineRename(name);
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+
+    canvas.addEventListener('pointermove', e => {
+      const d = erdSectionDrag;
+
+      if (
+        !d ||
+        d.pointerId !== e.pointerId ||
+        d.board !== board
+      ) return;
+
+      e.stopImmediatePropagation();
+
+      let dx = (e.clientX - d.x) / board.view.z;
+      let dy = (e.clientY - d.y) / board.view.z;
+
+      if (!d.saved && Math.abs(dx) + Math.abs(dy) > 2) {
+        checkpoint();
+        d.saved = true;
+      }
+
+      if (!d.saved) return;
+
+      dx = Math.max(
+        ...d.members.map(m => -100000 - m.x),
+        Math.min(...d.members.map(m => 100000 - m.x), dx)
+      );
+
+      dy = Math.max(
+        ...d.members.map(m => -100000 - m.y),
+        Math.min(...d.members.map(m => 100000 - m.y), dy)
+      );
+
+      for (const m of d.members) {
+        m.n.x = m.x + dx;
+        m.n.y = m.y + dy;
+      }
+
+      renderNodes();
+      renderWires();
+    }, true);
+
+    function endERDSectionDrag(e) {
+      const d = erdSectionDrag;
+
+      if (
+        !d ||
+        (e?.pointerId !== undefined && e.pointerId !== d.pointerId)
+      ) return;
+
+      e?.stopImmediatePropagation();
+
+      erdSectionDrag = null;
+
+      if (canvas.hasPointerCapture(d.pointerId)) {
+        canvas.releasePointerCapture(d.pointerId);
+      }
+
+      if (d.saved && board === d.board) changed();
+    }
+
+    canvas.addEventListener('pointerup', endERDSectionDrag, true);
+    canvas.addEventListener('pointercancel', endERDSectionDrag, true);
+
+    window.addEventListener('blur', () => endERDSectionDrag());
+
+    canvasElementsSVG = function (...args) {
+      const original = sectionBaseSVG(...args);
+
+      if (board.mode !== 'erd' || !erdSections().length) {
+        return original;
+      }
+
+      const positions = erdSectionPositions();
+      const sizes = erdSectionMetrics();
+      const dark = editorTheme() === 'dark';
+
+      return original + erdSections().map(s => {
+        const r = erdSectionRect(s.tableIds, positions, sizes);
+
+        if (!r) return '';
+
+        const maxLength = Math.floor((r.w - 32) / 8);
+
+        const label = s.name.length > maxLength
+          ? s.name.slice(0, maxLength - 1) + '...'
+          : s.name;
+
+        return `
+          <g>
+            <rect
+              x="${r.x}" y="${r.y}"
+              width="${r.w}" height="${r.h}"
+              rx="12"
+              fill="${dark ? '#1b2a38' : '#e7f0ea'}"
+              stroke="${dark ? '#526575' : '#a4bbae'}"/>
+
+            <text
+              x="${r.x + 14}" y="${r.y + 28}"
+              font-size="15"
+              font-weight="600"
+              fill="${dark ? '#edf2fa' : '#23362f'}">
+              ${esc(label)}
+            </text>
+          </g>`;
+      }).join('');
+    };
+
+    const sectionBaseReflow = $('reflow-mind-button').onclick;
+
+    $('reflow-mind-button').onclick = () => {
+      if (board.mode === 'erd' && erdSections().length) {
+        arrangeERDSections();
+      } else {
+        sectionBaseReflow();
+      }
+    };
+
+
+
+    // FORMA DIRECT ERD SECTION INTERACTIONS
+
+    erdSectionStyle.textContent += [
+      '#erd-section-choices { display:flex; flex-direction:column; gap:0; min-width:0; max-height:min(38vh,360px); overflow-x:hidden; overflow-y:auto; scrollbar-gutter:stable; }',
+
+      '#erd-section-choices .erd-section-option { display:grid; grid-template-columns:18px minmax(0,1fr); align-items:start; gap:10px; width:100%; min-width:0; padding:10px 8px; }',
+
+      '#erd-section-choices .erd-section-option > input[type="checkbox"] { appearance:auto; width:16px; min-width:16px; max-width:16px; height:16px; min-height:16px; padding:0; margin:2px 0 0; accent-color:var(--green); cursor:pointer; }',
+
+      '#erd-section-choices .erd-section-option > span { display:block; min-width:0; overflow-wrap:anywhere; line-height:1.5; }',
+
+      '.erd-section-grip { display:flex; align-items:center; flex:none; color:var(--muted); pointer-events:none; }',
+
+      '.erd-section-heading [data-erd-section-title] { cursor:text; }',
+
+      '.erd-section-heading [data-erd-section-name-input] { flex:1; min-width:0; width:0; height:30px; padding:4px 7px; font-size:13px; }',
+
+      '.erd-section-frame.erd-drop-target { border:2px solid var(--green); background:rgba(40,118,92,.16); }',
+
+      '[data-theme=dark] .erd-section-frame.erd-drop-target { border-color:#8cc7ae; background:rgba(126,164,184,.18); }'
+    ].join('\n');
+
+    // Quick grouping directly from the canvas toolbar.
+
+    const erdQuickGroupButton = document.createElement('button');
+
+    erdQuickGroupButton.id = 'erd-quick-group';
+    erdQuickGroupButton.type = 'button';
+    erdQuickGroupButton.textContent = 'Group selected';
+    erdQuickGroupButton.title =
+      'Select tables (Shift-click), then group and arrange them';
+
+    erdQuickGroupButton.hidden = true;
+
+    $('board-actions').insertBefore(
+      erdQuickGroupButton,
+      erdSectionButton
+    );
+
+    const directBaseSelection = renderERDSectionSelection;
+
+    renderERDSectionSelection = function () {
+      directBaseSelection();
+
+      const count = erdSectionSelection.size;
+
+      erdSectionButton.textContent = 'Sections';
+
+      erdQuickGroupButton.hidden =
+        board.mode !== 'erd' || !count;
+
+      erdQuickGroupButton.disabled = !count;
+
+      erdQuickGroupButton.textContent = count
+        ? 'Group selected (' + count + ')'
+        : 'Group selected';
+    };
+
+    function quickGroupERDTables() {
+      if (board.mode !== 'erd') return;
+
+      syncERDSectionSelection();
+
+      const ids = [...erdSectionSelection];
+
+      if (!ids.length) return;
+
+      const assigned = new Set(ids);
+      const current = erdSections();
+
+      if (current.some(s =>
+        s.tableIds.length === ids.length &&
+        s.tableIds.every(id => assigned.has(id))
+      )) {
+        toast(
+          'These tables already form a section. ' +
+          'Double-click its name to rename it.'
+        );
+
+        return;
+      }
+
+      const names = new Set(
+        current.map(s => s.name.toLowerCase())
+      );
+
+      let number = 1;
+
+      while (names.has(('Section ' + number).toLowerCase())) {
+        number++;
+      }
+
+      const section = {
+        id: uid(),
+        name: 'Section ' + number,
+        tableIds: ids
+      };
+
+      const groups = current
+        .map(s => ({
+          ...s,
+          tableIds: s.tableIds.filter(id => !assigned.has(id))
+        }))
+        .filter(s => s.tableIds.length);
+
+      groups.push(section);
+
+      const positions = erdSectionPositions();
+      const sizes = erdSectionMetrics();
+
+      if (!planERDSection(section, groups, positions, sizes)) {
+        toast('Not enough canvas space to arrange this section.');
+        return;
+      }
+
+      commitERDSections(
+        groups,
+        positions,
+        'Section created. Double-click its name to rename it.'
+      );
+    }
+
+    erdQuickGroupButton.onclick = quickGroupERDTables;
+
+    // Inline section renaming.
+
+    let erdInlineRename = null;
+
+    function finishERDInlineRename(save) {
+      const state = erdInlineRename;
+
+      if (!state) return;
+
+      erdInlineRename = null;
+
+      const section = state.board === board
+        ? erdSections().find(s => s.id === state.id)
+        : null;
+
+      const name = state.input.value.trim().slice(0, 100);
+
+      if (save && section && name && name !== section.name) {
+        checkpoint();
+
+        section.name = name;
+
+        changed();
+      }
+
+      if (section) {
+        state.title.textContent = section.name;
+
+        state.title.setAttribute(
+          'aria-label',
+          'Rename section: ' + section.name
+        );
+      }
+
+      if (state.input.isConnected) {
+        state.input.replaceWith(state.title);
+      }
+    }
+
+    function beginERDInlineRename(title) {
+      if (erdInlineRename) {
+        finishERDInlineRename(true);
+      }
+
+      const section = erdSections().find(
+        s => s.id === title.dataset.erdSectionTitle
+      );
+
+      if (!section) return;
+
+      const input = document.createElement('input');
+
+      input.type = 'text';
+      input.maxLength = 100;
+      input.value = section.name;
+
+      input.dataset.erdSectionNameInput = section.id;
+
+      input.setAttribute('aria-label', 'Section name');
+
+      erdInlineRename = {
+        board,
+        id: section.id,
+        input,
+        title
+      };
+
+      title.replaceWith(input);
+
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+
+          finishERDInlineRename(e.key === 'Enter');
+        }
+      });
+
+      input.addEventListener('blur', () => {
+        finishERDInlineRename(true);
+      });
+
+      input.focus();
+      input.select();
+    }
+
+    document.addEventListener('pointerdown', e => {
+      if (
+        erdInlineRename &&
+        e.target !== erdInlineRename.input
+      ) {
+        finishERDInlineRename(true);
+      }
+    }, true);
+
+    document.addEventListener('keydown', e => {
+      const title = e.target.closest?.('[data-erd-section-title]');
+
+      if (title && (e.key === 'Enter' || e.key === 'F2')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+
+        beginERDInlineRename(title);
+      }
+    }, true);
+
+    // Direct drag-and-drop between sections.
+
+    let erdTableDrop = null;
+
+    function erdDropTarget(session, point) {
+      return [...session.frames.entries()]
+        .filter(([id, r]) =>
+          point.x >= r.x &&
+          point.x <= r.x + r.w &&
+          point.y >= r.y &&
+          point.y <= r.y + r.h
+        )
+        .sort((a, b) =>
+          a[1].w * a[1].h - b[1].w * b[1].h
+        )[0]?.[0] || null;
+    }
+
+    const directBaseSections = renderERDSections;
+
+    renderERDSections = function () {
+      if (
+        erdInlineRename?.board === board &&
+        erdInlineRename.input.isConnected
+      ) {
+        return;
+      }
+
+      directBaseSections();
+
+      const d = erdTableDrop;
+
+      if (
+        !d ||
+        d.board !== board ||
+        drag?.kind !== 'node' ||
+        drag.id !== d.id ||
+        !drag.saved
+      ) {
+        return;
+      }
+
+      const target = erdDropTarget(d, d.point);
+
+      erdSectionLayer
+        .querySelectorAll('[data-erd-section-drag]')
+        .forEach(heading => {
+          const id = heading.dataset.erdSectionDrag;
+          const r = d.frames.get(id);
+
+          if (!r) return;
+
+          const frame = heading.closest('.erd-section-frame');
+
+          Object.assign(frame.style, {
+            left: r.x + 'px',
+            top: r.y + 'px',
+            width: r.w + 'px',
+            height: r.h + 'px'
+          });
+
+          frame.classList.toggle(
+            'erd-drop-target',
+            id === target
+          );
+        });
+    };
+
+    canvas.addEventListener('pointerdown', e => {
+      if (
+        board.mode !== 'erd' ||
+        e.button !== 0 ||
+        e.shiftKey ||
+        space ||
+        tool !== 'select'
+      ) {
+        return;
+      }
+
+      const element = e.target.closest('.table-node[data-node]');
+
+      if (!element || !erdSections().length) return;
+
+      const node = board.nodes.find(
+        n => n.id === element.dataset.node
+      );
+
+      if (!node) return;
+
+      const positions = erdSectionPositions();
+      const sizes = erdSectionMetrics();
+      const frames = new Map();
+
+      for (const section of erdSections()) {
+        const r = erdSectionRect(
+          section.tableIds,
+          positions,
+          sizes
+        );
+
+        if (r) frames.set(section.id, r);
+      }
+
+      const source = erdSections().find(
+        s => s.tableIds.includes(node.id)
+      );
+
+      erdTableDrop = {
+        board,
+        id: node.id,
+        pointerId: e.pointerId,
+        x: node.x,
+        y: node.y,
+        frames,
+        source: source?.id || null,
+        point: toWorld(e.clientX, e.clientY)
+      };
+
+    }, true);
+
+    canvas.addEventListener('pointermove', e => {
+      if (
+        erdTableDrop?.pointerId === e.pointerId &&
+        erdTableDrop.board === board
+      ) {
+        erdTableDrop.point = toWorld(
+          e.clientX,
+          e.clientY
+        );
+      }
+    }, true);
+
+    function finishERDTableDrop(e) {
+      const d = erdTableDrop;
+
+      if (!d || d.pointerId !== e.pointerId) return;
+
+      erdTableDrop = null;
+
+      if (
+        d.board !== board ||
+        drag?.kind !== 'node' ||
+        drag.id !== d.id ||
+        !drag.saved
+      ) {
+        renderERDSections();
+        return;
+      }
+
+      const node = board.nodes.find(n => n.id === d.id);
+
+      if (!node) return;
+
+      if (e.type === 'pointercancel') {
+        node.x = d.x;
+        node.y = d.y;
+
+        render();
+
+        return;
+      }
+
+      const targetId = erdDropTarget(
+        d,
+        toWorld(e.clientX, e.clientY)
+      );
+
+      if (targetId === d.source) {
+        renderERDSections();
+
+        return;
+      }
+
+      const groups = erdSections().map(s => ({
+        ...s,
+        tableIds: s.tableIds.filter(id => id !== d.id)
+      }));
+
+      const target = groups.find(s => s.id === targetId);
+
+      if (target) {
+        target.tableIds.push(d.id);
+      }
+
+      const remaining = groups.filter(
+        s => s.tableIds.length
+      );
+
+      const positions = erdSectionPositions();
+      const sizes = erdSectionMetrics();
+
+      if (
+        target &&
+        !planERDSection(
+          target,
+          remaining,
+          positions,
+          sizes,
+          d.frames.get(target.id)
+        )
+      ) {
+        node.x = d.x;
+        node.y = d.y;
+
+        render();
+
+        toast(
+          'Not enough canvas space. ' +
+          'Table returned to its original position.'
+        );
+
+        return;
+      }
+
+      // Reuse the existing table-drag undo checkpoint.
+      // The original endDrag handler persists the final state.
+
+      board.erdSections = remaining;
+
+      for (const n of board.nodes) {
+        const p = positions.get(n.id);
+
+        if (p) {
+          n.x = p.x;
+          n.y = p.y;
+        }
+      }
+
+      render();
+
+      toast(
+        target
+          ? 'Table added to ' + target.name + ' and arranged.'
+          : 'Table removed from section.'
+      );
+    }
+
+    canvas.addEventListener(
+      'pointerup',
+      finishERDTableDrop,
+      true
+    );
+
+    canvas.addEventListener(
+      'pointercancel',
+      finishERDTableDrop,
+      true
+    );
+
+    window.addEventListener('blur', () => {
+      const d = erdTableDrop;
+
+      erdTableDrop = null;
+
+      if (d?.board === board) {
+        const node = board.nodes.find(n => n.id === d.id);
+
+        if (node) {
+          node.x = d.x;
+          node.y = d.y;
+
+          render();
+        }
+      }
+    });
 
 
     const inspectorResize = new ResizeObserver(scheduleInspectorPosition);
